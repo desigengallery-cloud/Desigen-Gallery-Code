@@ -1232,8 +1232,8 @@ function doGet(e) {
 // Additive implementation. Existing designs and orders are preserved.
 // ==================================================
 
-const DG_CUSTOMER_HEADERS = ["Email", "DeviceID", "CreatedAt", "LastLoginAt"];
-const DG_ORDER_EXTRA_HEADERS = ["DeviceID", "DownloadedAt", "DownloadCount", "CartGroupID"];
+const DG_CUSTOMER_HEADERS = ["Email", "DeviceID", "CreatedAt", "LastLoginAt", "FullName", "Mobile"]
+const DG_ORDER_EXTRA_HEADERS = ["DeviceID", "DownloadedAt", "DownloadCount", "CartGroupID", "RazorpayOrderId", "RazorpayPaymentId", "RazorpaySignature"]
 const DG_OTP_TTL_SECONDS = 600;
 const DG_SESSION_TTL_SECONDS = 21600;
 
@@ -1263,6 +1263,13 @@ function dgHash_(value) {
     return (n < 16 ? "0" : "") + n.toString(16);
   }).join("");
 }
+
+
+function dgGetSessionsSheet_(){const ss=getSpreadsheet_();let sh=ss.getSheetByName("CustomerSessions");if(!sh)sh=ss.insertSheet("CustomerSessions");ensureHeaders_(sh,["TokenHash","Email","DeviceID","CreatedAt","LastSeenAt","ExpiresAt","Revoked"]);return sh;}
+function dgCreatePersistentSession_(token,email,deviceId){const sh=dgGetSessionsSheet_(),m=getHeaderMap_(sh),now=new Date(),r=new Array(sh.getLastColumn()).fill("");r[m.TokenHash-1]=dgHash_(token);r[m.Email-1]=email;r[m.DeviceID-1]=deviceId;r[m.CreatedAt-1]=now;r[m.LastSeenAt-1]=now;r[m.ExpiresAt-1]=new Date(now.getTime()+365*86400000);r[m.Revoked-1]="FALSE";sh.appendRow(r);}
+function dgGetRazorpayCredentials_(){const p=PropertiesService.getScriptProperties(),keyId=String(p.getProperty("RAZORPAY_KEY_ID")||"").trim(),keySecret=String(p.getProperty("RAZORPAY_KEY_SECRET")||"").trim();if(!keyId||!keySecret)throw Error("Razorpay keys missing: Script Properties mein RAZORPAY_KEY_ID aur RAZORPAY_KEY_SECRET set karein.");return{keyId:keyId,keySecret:keySecret};}
+function dgRazorpayRequest_(method,path,payload){const k=dgGetRazorpayCredentials_(),o={method:String(method||"get").toLowerCase(),muteHttpExceptions:true,headers:{Authorization:"Basic "+Utilities.base64Encode(k.keyId+":"+k.keySecret)}};if(payload){o.contentType="application/json";o.payload=JSON.stringify(payload);}const r=UrlFetchApp.fetch("https://api.razorpay.com/v1/"+path,o),s=r.getResponseCode();let d={};try{d=JSON.parse(r.getContentText()||"{}");}catch(e){}if(s<200||s>=300)throw Error(d.error&&d.error.description?d.error.description:"Razorpay API error HTTP "+s);return d;}
+function dgAmountToPaise_(v){const n=Number(String(v==null?"":v).replace(/,/g,"").replace(/[^0-9.\\-]/g,""));if(!Number.isFinite(n)||n<0)throw Error("Order amount valid nahi hai.");return Math.round(n*100);}
 
 function sendCustomerOtp(email, deviceId) {
   email = dgNormalizeEmail_(email);
@@ -1363,7 +1370,7 @@ function verifyCustomerOtp(email, otp, deviceId) {
   cache.remove(otpKey);
   cache.remove(triesKey);
   const token = Utilities.getUuid().replace(/-/g, "") + Utilities.getUuid().replace(/-/g, "");
-  cache.put("DG_SESSION_" + token, JSON.stringify({ email: email, deviceId: deviceId }), DG_SESSION_TTL_SECONDS);
+  dgCreatePersistentSession_(token, email, deviceId);
   return { success: true, token: token, email: email, message: "Login successful." };
 }
 
@@ -1371,32 +1378,20 @@ function dgRequireCustomer_(token, deviceId) {
   token = String(token || "").trim();
   deviceId = String(deviceId || "").trim();
   if (!token || !deviceId) throw new Error("Login required. Pehle Gmail se login karein.");
-  const raw = CacheService.getScriptCache().get("DG_SESSION_" + token);
-  if (!raw) throw new Error("Login session expire ho gaya. Dobara login karein.");
-  const session = JSON.parse(raw);
-  if (session.deviceId !== deviceId) throw new Error("Yeh login registered device se match nahi karta.");
-
-  const sheet = dgGetCustomersSheet_();
-  const map = getHeaderMap_(sheet);
-  const lastRow = sheet.getLastRow();
-  if (lastRow < 2) throw new Error("Customer account nahi mila. Dobara login karein.");
-  const rows = sheet.getRange(2, 1, lastRow - 1, sheet.getLastColumn()).getDisplayValues();
-  const row = rows.find(function (r) { return String(r[map.Email - 1]).trim().toLowerCase() === session.email; });
-  if (!row || String(row[map.DeviceID - 1]).trim() !== deviceId) {
-    throw new Error("Registered device change ho gaya hai. Dobara login ya admin se device reset karwayein.");
-  }
-  return { email: session.email, deviceId: deviceId };
+  const sessions=dgGetSessionsSheet_(),sm=getHeaderMap_(sessions);if(sessions.getLastRow()<2)throw Error("Login session expire ho gaya. Dobara login karein.");const hash=dgHash_(token),sr=sessions.getRange(2,1,sessions.getLastRow()-1,sessions.getLastColumn()).getValues(),si=sr.findIndex(r=>String(r[sm.TokenHash-1])===hash);if(si<0)throw Error("Login session expire ho gaya. Dobara login karein.");const srow=sr[si],email=String(srow[sm.Email-1]||"").trim().toLowerCase(),expiry=srow[sm.ExpiresAt-1] instanceof Date?srow[sm.ExpiresAt-1]:new Date(srow[sm.ExpiresAt-1]);if(String(srow[sm.Revoked-1]).toUpperCase()==="TRUE"||!expiry||expiry.getTime()<Date.now())throw Error("Login session expire ho gaya. Dobara login karein.");if(String(srow[sm.DeviceID-1]||"").trim()!==deviceId)throw Error("Yeh login registered device se match nahi karta.");const sheet=dgGetCustomersSheet_(),map=getHeaderMap_(sheet),last=sheet.getLastRow();if(last<2)throw Error("Customer account nahi mila. Dobara login karein.");const rows=sheet.getRange(2,1,last-1,sheet.getLastColumn()).getDisplayValues(),row=rows.find(r=>String(r[map.Email-1]).trim().toLowerCase()===email);if(!row||String(row[map.DeviceID-1]).trim()!==deviceId)throw Error("Registered device change ho gaya hai. Dobara login ya admin se device reset karwayein.");const now=new Date(),rn=si+2;sessions.getRange(rn,sm.LastSeenAt).setValue(now);sessions.getRange(rn,sm.ExpiresAt).setValue(new Date(now.getTime()+365*86400000));return{email:email,deviceId:deviceId};
 }
 
 function getCustomerProfile(token, deviceId) {
   const customer = dgRequireCustomer_(token, deviceId);
-  return { success: true, email: customer.email };
+  const sh=dgGetCustomersSheet_(),m=getHeaderMap_(sh),v=sh.getRange(2,m.Email,Math.max(0,sh.getLastRow()-1),1).getDisplayValues().flat(),i=v.findIndex(x=>String(x).trim().toLowerCase()===customer.email),r=i>=0?i+2:0;return{success:true,email:customer.email,fullName:r?String(sh.getRange(r,m.FullName).getDisplayValue()||""):"",mobile:r?String(sh.getRange(r,m.Mobile).getDisplayValue()||""):""};
 }
+
+
+function saveCustomerDetails(fullName,mobile,token,deviceId){const customer=dgRequireCustomer_(token,deviceId);fullName=String(fullName||"").trim().replace(/\\s+/g," ");mobile=String(mobile||"").replace(/\\D/g,"");if(fullName.length<2||fullName.length>80)throw Error("Apna poora naam likhiye.");if(!/^[6-9]\\d{9}$/.test(mobile))throw Error("India ka 10 digit mobile number likhiye.");const sh=dgGetCustomersSheet_(),m=getHeaderMap_(sh),v=sh.getRange(2,m.Email,Math.max(0,sh.getLastRow()-1),1).getDisplayValues().flat(),i=v.findIndex(x=>String(x).trim().toLowerCase()===customer.email);if(i<0)throw Error("Customer record nahi mila.");sh.getRange(i+2,m.FullName).setValue(fullName);sh.getRange(i+2,m.Mobile).setValue(mobile);return{success:true,fullName:fullName,mobile:mobile};}
 
 function logoutCustomer(token) {
   token = String(token || "").trim();
-  if (token) CacheService.getScriptCache().remove("DG_SESSION_" + token);
-  return { success: true };
+  if(token){const sh=dgGetSessionsSheet_(),m=getHeaderMap_(sh);if(sh.getLastRow()>=2){const v=sh.getRange(2,m.TokenHash,sh.getLastRow()-1,1).getDisplayValues().flat(),i=v.findIndex(x=>String(x)===dgHash_(token));if(i>=0)sh.getRange(i+2,m.Revoked).setValue("TRUE");}}return{success:true};
 }
 
 // Admin-only: Apps Script editor se manually run kar sakte hain, email argument dekar.
@@ -1748,6 +1743,10 @@ function cancelAdminPendingOrder(pin, orderId) {
 ============================================== */
 
 // Sirf approved functions API se call ho sakenge.
+
+function createCustomerRazorpayOrder(orderIds,token,deviceId){const customer=dgRequireCustomer_(token,deviceId);if(!Array.isArray(orderIds)||!orderIds.length)throw Error("Order IDs nahi mile.");const ids=Array.from(new Set(orderIds.map(v=>String(v||"").trim()).filter(Boolean))),sh=getSheet_("Orders");ensureHeaders_(sh,ORDER_HEADERS.concat(DG_ORDER_EXTRA_HEADERS));const m=getHeaderMap_(sh),rows=sh.getRange(2,1,Math.max(0,sh.getLastRow()-1),sh.getLastColumn()).getDisplayValues(),selected=ids.map(id=>{const i=rows.findIndex(r=>String(r[m.OrderID-1]).trim()===id&&String(r[m.CustomerEmail-1]).trim().toLowerCase()===customer.email);if(i<0)throw Error("Aapka order nahi mila: "+id);const r=rows[i];if(String(r[m.PaymentStatus-1]).toUpperCase()!=="PENDING")throw Error("Order payment ke liye available nahi hai.");if(String(r[m.RazorpayOrderId-1]||"").trim())throw Error("Is order ki payment request pehle ban chuki hai. My Account mein status check karein.");return{i:i,row:r};}),paise=selected.reduce((s,x)=>s+dgAmountToPaise_(x.row[m.Amount-1]),0);if(paise<10000)throw Error("Minimum cart total ₹100 hai.");const rz=dgRazorpayRequest_("post","orders",{amount:paise,currency:"INR",receipt:("dg"+Date.now()).slice(0,40),notes:{customer_email:customer.email,desigen_gallery_order_ids:ids.join(",").slice(0,250)}});selected.forEach(x=>sh.getRange(x.i+2,m.RazorpayOrderId).setValue(rz.id));const cs=dgGetCustomersSheet_(),cm=getHeaderMap_(cs),emails=cs.getRange(2,cm.Email,Math.max(0,cs.getLastRow()-1),1).getDisplayValues().flat(),ci=emails.findIndex(x=>String(x).trim().toLowerCase()===customer.email),cr=ci>=0?ci+2:0,k=dgGetRazorpayCredentials_();return{success:true,keyId:k.keyId,razorpayOrderId:rz.id,amount:rz.amount,currency:rz.currency||"INR",customerEmail:customer.email,customerName:cr?String(cs.getRange(cr,cm.FullName).getDisplayValue()||""):"",customerMobile:cr?String(cs.getRange(cr,cm.Mobile).getDisplayValue()||""):""};}
+function verifyCustomerRazorpayPayment(razorpayOrderId,razorpayPaymentId,razorpaySignature,token,deviceId){const customer=dgRequireCustomer_(token,deviceId),k=dgGetRazorpayCredentials_();razorpayOrderId=String(razorpayOrderId||"").trim();razorpayPaymentId=String(razorpayPaymentId||"").trim();razorpaySignature=String(razorpaySignature||"").trim();if(!razorpayOrderId||!razorpayPaymentId||!razorpaySignature)throw Error("Razorpay verification details missing hain.");const expected=Utilities.computeHmacSha256Signature(razorpayOrderId+"|"+razorpayPaymentId,k.keySecret).map(b=>{const n=(b+256)%256;return(n<16?"0":"")+n.toString(16);}).join("");if(expected.toLowerCase()!==razorpaySignature.toLowerCase())throw Error("Payment signature verify nahi hui. Download unlock nahi kiya gaya.");const sh=getSheet_("Orders");ensureHeaders_(sh,ORDER_HEADERS.concat(DG_ORDER_EXTRA_HEADERS));const m=getHeaderMap_(sh),rows=sh.getRange(2,1,Math.max(0,sh.getLastRow()-1),sh.getLastColumn()).getDisplayValues(),matches=[];rows.forEach((r,i)=>{if(String(r[m.RazorpayOrderId-1]||"").trim()===razorpayOrderId&&String(r[m.CustomerEmail-1]||"").trim().toLowerCase()===customer.email)matches.push({r:r,n:i+2});});if(!matches.length)throw Error("Razorpay order aapke account se match nahi karta.");if(matches.some(x=>String(x.r[m.PaymentStatus-1]).toUpperCase()==="CANCELLED"))throw Error("Order cancel ho chuka hai.");const amount=matches.reduce((s,x)=>s+dgAmountToPaise_(x.r[m.Amount-1]),0),payment=dgRazorpayRequest_("get","payments/"+encodeURIComponent(razorpayPaymentId));if(String(payment.order_id||"")!==razorpayOrderId||Number(payment.amount)!==amount||String(payment.currency||"").toUpperCase()!=="INR")throw Error("Payment order, amount ya currency match nahi karta.");let finalPayment=payment;if(String(payment.status||"").toLowerCase()==="authorized")finalPayment=dgRazorpayRequest_("post","payments/"+encodeURIComponent(razorpayPaymentId)+"/capture",{amount:amount,currency:"INR"});if(String(finalPayment.status||"").toLowerCase()!=="captured")throw Error("Payment captured nahi hui. Order PAID nahi kiya gaya.");const now=new Date();matches.forEach(x=>{sh.getRange(x.n,m.PaymentStatus).setValue("PAID");sh.getRange(x.n,m.PaymentConfirmedAt).setValue(now);sh.getRange(x.n,m.RazorpayPaymentId).setValue(razorpayPaymentId);sh.getRange(x.n,m.RazorpaySignature).setValue(razorpaySignature);});return{success:true,paymentStatus:"PAID",orderCount:matches.length,paymentId:razorpayPaymentId,message:"Payment verify ho gayi. Downloads My Purchases mein available hain."};}
+
 var DG_API_ACTIONS_ = {
 
   // PUBLIC WEBSITE
@@ -1761,6 +1760,9 @@ var DG_API_ACTIONS_ = {
   sendCustomerOtp: sendCustomerOtp,
   verifyCustomerOtp: verifyCustomerOtp,
   getCustomerProfile: getCustomerProfile,
+  saveCustomerDetails: saveCustomerDetails,
+  createCustomerRazorpayOrder: createCustomerRazorpayOrder,
+  verifyCustomerRazorpayPayment: verifyCustomerRazorpayPayment,
   logoutCustomer: logoutCustomer,
 
   // CUSTOMER ORDERS
