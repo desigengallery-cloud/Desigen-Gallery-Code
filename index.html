@@ -190,6 +190,17 @@
       }
     } catch (e) {}
   </script>
+<style>
+#dgBuyerDetailsModal{position:fixed;inset:0;z-index:10050;background:rgba(20,18,35,.72);display:flex;align-items:center;justify-content:center;padding:18px}
+#dgBuyerDetailsModal.hidden{display:none!important}
+.dg-buyer-card{width:min(440px,100%);background:#fff;border-radius:18px;padding:24px;box-shadow:0 18px 60px rgba(0,0,0,.25);color:#29283a}
+.dg-buyer-card h3{margin:0 0 8px;font-size:22px}
+.dg-buyer-card p{font-size:14px;line-height:1.55;color:#555}
+.dg-buyer-card label{display:block;font-size:13px;font-weight:700;margin:14px 0 6px}
+.dg-buyer-card input{width:100%;padding:13px;border:1px solid #ccc;border-radius:9px;font-size:16px}
+.dg-buyer-card button{width:100%;margin-top:16px}
+#dgBuyerDetailsStatus{color:#b42318;min-height:18px;font-size:13px}
+</style>
 </head>
 <body>
 <header>
@@ -363,6 +374,17 @@
     <div class="info-content" id="infoContent"></div>
   </section>
 </main>
+<div id="dgBuyerDetailsModal" class="hidden" role="dialog" aria-modal="true" aria-labelledby="dgBuyerTitle">
+ <div class="dg-buyer-card">
+  <h3 id="dgBuyerTitle">Order ke liye details</h3>
+  <p>Ye details payment aur order support ke liye hain. Payment successful hone ke baad bhi file available na ho, to desigengallery@gmail.com par sampark karein. Desigen Gallery aapke diye gaye mobile number par order ke sambandh mein sampark kar sakti hai.</p>
+  <label for="dgBuyerName">Aapka naam</label><input id="dgBuyerName" type="text" maxlength="80" autocomplete="name" placeholder="Poora naam">
+  <label for="dgBuyerMobile">Mobile number</label><input id="dgBuyerMobile" type="tel" inputmode="numeric" maxlength="10" autocomplete="tel" placeholder="10 digit mobile number">
+  <div id="dgBuyerDetailsStatus"></div>
+  <button id="dgBuyerSaveButton" class="buy-main" type="button">Save and Continue</button>
+  <button id="dgBuyerCancelButton" class="dg-secondary" type="button">Cancel</button>
+ </div>
+</div>
 
 <footer>
   © Desigen Gallery - Embroidery Design Collection
@@ -376,6 +398,7 @@
   </div>
 </footer>
 
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 
@@ -1070,36 +1093,65 @@ function startPaymentApprovalPolling(){
   paymentApprovalPollTimer=setTimeout(check,2500);
 }
 
+function openBuyerDetailsModal(profile){
+ $("dgBuyerName").value=profile&&profile.fullName?profile.fullName:"";
+ $("dgBuyerMobile").value=profile&&profile.mobile?profile.mobile:"";
+ $("dgBuyerDetailsStatus").textContent="";
+ $("dgBuyerDetailsModal").classList.remove("hidden");
+}
+function closeBuyerDetailsModal(){$("dgBuyerDetailsModal").classList.add("hidden");}
+async function saveBuyerDetailsAndContinue(){
+ const name=$("dgBuyerName").value.trim(),mobile=$("dgBuyerMobile").value.replace(/\D/g,"");
+ $("dgBuyerSaveButton").disabled=true;$("dgBuyerDetailsStatus").textContent="Details save ho rahi hain...";
+ try{await runServer("saveCustomerDetails",name,mobile,customerSession.token,dgDeviceId);closeBuyerDetailsModal();await startCartCheckout();}
+ catch(error){$("dgBuyerDetailsStatus").textContent=error.message||"Details save nahi hui.";}
+ finally{$("dgBuyerSaveButton").disabled=false;}
+}
 async function startCartCheckout(){
-  const items=cart.map(saved=>allDesigns.find(item=>itemKey(item)===saved.key)).filter(Boolean);
-  if(!items.length){alert(t("cartEmpty"));return;}
-  const total=items.reduce((sum,item)=>sum+getDesignPrice(item),0);
-  if(total<100){alert("Minimum cart total ₹100 hona chahiye. Abhi total ₹"+total.toFixed(2)+" hai.");renderCollection();return;}
-  if(!customerSession){openCustomerLogin(()=>startCartCheckout());return;}
+ const items=cart.map(saved=>allDesigns.find(item=>itemKey(item)===saved.key)).filter(Boolean);
+ if(!items.length){alert(t("cartEmpty"));return;}
+ const total=items.reduce((sum,item)=>sum+getDesignPrice(item),0);
+ if(total<100){alert("Minimum cart total ₹100 hona chahiye. Abhi total ₹"+total.toFixed(2)+" hai.");renderCollection();return;}
+ if(!customerSession){openCustomerLogin(()=>startCartCheckout());return;}
+ try{
+  const profile=await runServer("getCustomerProfile",customerSession.token,dgDeviceId);
+  if(!profile.fullName||!profile.mobile){openBuyerDetailsModal(profile);return;}
   $("paymentDesignName").textContent="Cart Purchase ("+items.length+" designs)";
   $("paymentDesignId").textContent=items.map(item=>clean(item.ID)).join(", ");
-  $("paymentAmount").textContent=total.toFixed(2);
-  $("paymentOrderId").textContent="Creating...";
-  $("paymentStatusText").textContent=t("pending");
-  $("paymentGatewayMessage").textContent=t("orderPendingMessage");
-  $("paymentContinue").classList.add("hidden");
-  $("paymentContinue").disabled=true;
-  showOnly("paymentView");
-  try{
-    const result=await runServer("createCustomerCartPendingOrders",items.map(item=>item.ID),customerSession.token,dgDeviceId);
-    if(!result||!result.success)throw new Error("Order create nahi ho saka.");
-    currentOrderId=(result.orderIds||[]).join(", ");
-    currentCartGroupId=result.groupId||"";
-    $("paymentOrderId").textContent=currentOrderId;
-    $("paymentAmount").textContent=Number(result.total||total).toFixed(2);
-    $("paymentStatusText").textContent=t("pending");
-    $("paymentGatewayMessage").textContent="Aapki ₹"+Number(result.total||total).toFixed(2)+" ki payment request mil gayi hai. Admin payment verify karega. Verification ke baad designs My Purchases mein available honge. Online payment gateway abhi connect nahi hai.";
-    cart=[];saveLists();updateCounts();
-    startPaymentApprovalPolling();
-  }catch(error){
-    $("paymentOrderId").textContent="-";
-    $("paymentGatewayMessage").textContent=t("orderError")+error.message;
-  }
+  $("paymentAmount").textContent=total.toFixed(2);$("paymentOrderId").textContent="Creating...";
+  $("paymentStatusText").textContent=t("pending");$("paymentGatewayMessage").textContent="Secure Razorpay checkout taiyar ho raha hai...";
+  $("paymentContinue").classList.add("hidden");$("paymentContinue").disabled=true;showOnly("paymentView");
+  const pending=await runServer("createCustomerCartPendingOrders",items.map(item=>item.ID),customerSession.token,dgDeviceId);
+  if(!pending||!pending.success)throw Error("Order create nahi ho saka.");
+  currentOrderId=(pending.orderIds||[]).join(", ");currentCartGroupId=pending.groupId||"";
+  $("paymentOrderId").textContent=currentOrderId;$("paymentAmount").textContent=Number(pending.total||total).toFixed(2);
+  const rz=await runServer("createCustomerRazorpayOrder",pending.orderIds,customerSession.token,dgDeviceId);
+  if(!rz||!rz.success||!rz.razorpayOrderId)throw Error("Razorpay order create nahi hua.");
+  $("paymentGatewayMessage").textContent="Razorpay secure payment window khul rahi hai. Payment complete hone tak page band na karein.";
+  if(typeof Razorpay==="undefined")throw Error("Razorpay Checkout load nahi hua. Page refresh karke try karein.");
+  const checkout=new Razorpay({
+   key:rz.keyId,amount:rz.amount,currency:rz.currency||"INR",name:"Desigen Gallery",
+   description:"Embroidery Design Purchase",order_id:rz.razorpayOrderId,
+   prefill:{name:rz.customerName||profile.fullName,email:rz.customerEmail||profile.email,contact:rz.customerMobile||profile.mobile},
+   notes:{customer_email:rz.customerEmail||profile.email},theme:{color:"#6b4eff"},
+   handler:async function(response){
+    $("paymentStatusText").textContent="VERIFYING";$("paymentGatewayMessage").textContent="Payment mil gayi hai. Server par secure verification ho rahi hai...";
+    try{
+     const verified=await runServer("verifyCustomerRazorpayPayment",response.razorpay_order_id,response.razorpay_payment_id,response.razorpay_signature,customerSession.token,dgDeviceId);
+     if(!verified||verified.paymentStatus!=="PAID")throw Error("Payment verification complete nahi hui.");
+     cart=[];saveLists();updateCounts();$("paymentStatusText").textContent="PAID";$("paymentStatusText").className="status-paid";
+     $("paymentGatewayMessage").textContent="Payment verify ho gayi! Aapke designs My Purchases mein unlock ho gaye hain.";
+     setTimeout(()=>showCustomerAccount(),700);
+    }catch(error){
+     $("paymentStatusText").textContent="VERIFY PENDING";
+     $("paymentGatewayMessage").textContent="Payment hui ho sakti hai, lekin verification complete nahi hui. Dobara payment na karein. My Account check karein ya desigengallery@gmail.com par sampark karein. "+error.message;
+    }
+   },
+   modal:{ondismiss:function(){$("paymentGatewayMessage").textContent="Checkout band ho gaya. Agar payment ki hai to My Account mein status check karein; dobara payment se pehle status verify karein.";}}
+  });
+  checkout.on("payment.failed",function(response){$("paymentStatusText").textContent="FAILED";$("paymentGatewayMessage").textContent=response.error&&response.error.description?response.error.description:"Payment fail hui. Dobara try karein.";});
+  checkout.open();
+ }catch(error){$("paymentOrderId").textContent="-";$("paymentGatewayMessage").textContent=(t("orderError")||"Order error: ")+error.message;}
 }
 
 /* Gmail OTP customer account */
@@ -1850,6 +1902,9 @@ $("dgLoginOtp").addEventListener("keydown",event=>{if(event.key==="Enter")verify
 $("dgAccountBack").addEventListener("click",showHome);
 $("dgLogoutButton").addEventListener("click",logoutCustomerFromPage);
 
+$("dgBuyerSaveButton").addEventListener("click",saveBuyerDetailsAndContinue);
+$("dgBuyerCancelButton").addEventListener("click",closeBuyerDetailsModal);
+$("dgBuyerMobile").addEventListener("input",function(){this.value=this.value.replace(/\D/g,"").slice(0,10);});
 applyLanguage();
 updateCounts();
 updateCustomerHeader();
