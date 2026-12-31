@@ -1387,7 +1387,7 @@ function getCustomerProfile(token, deviceId) {
 }
 
 
-function saveCustomerDetails(fullName,mobile,token,deviceId){const customer=dgRequireCustomer_(token,deviceId);fullName=String(fullName||"").trim().replace(/\s+/g," ");mobile=String(mobile||"").replace(/\D/g,"");if(fullName.length<2||fullName.length>80)throw Error("Apna poora naam likhiye.");if(!/^[6-9]\\d{9}$/.test(mobile))throw Error("India ka 10 digit mobile number likhiye.");const sh=dgGetCustomersSheet_(),m=getHeaderMap_(sh),v=sh.getRange(2,m.Email,Math.max(0,sh.getLastRow()-1),1).getDisplayValues().flat(),i=v.findIndex(x=>String(x).trim().toLowerCase()===customer.email);if(i<0)throw Error("Customer record nahi mila.");sh.getRange(i+2,m.FullName).setValue(fullName);sh.getRange(i+2,m.Mobile).setValue(mobile);return{success:true,fullName:fullName,mobile:mobile};}
+function saveCustomerDetails(fullName,mobile,token,deviceId){const customer=dgRequireCustomer_(token,deviceId);fullName=String(fullName||"").trim().replace(/\s+/g," ");mobile=String(mobile||"").replace(/\D/g,"");if(fullName.length<2||fullName.length>80)throw Error("Apna poora naam likhiye.");if(!/^[6-9]\d{9}$/.test(mobile))throw Error("India ka 10 digit mobile number likhiye.");const sh=dgGetCustomersSheet_(),m=getHeaderMap_(sh),v=sh.getRange(2,m.Email,Math.max(0,sh.getLastRow()-1),1).getDisplayValues().flat(),i=v.findIndex(x=>String(x).trim().toLowerCase()===customer.email);if(i<0)throw Error("Customer record nahi mila.");sh.getRange(i+2,m.FullName).setValue(fullName);sh.getRange(i+2,m.Mobile).setValue(mobile);return{success:true,fullName:fullName,mobile:mobile};}
 
 function logoutCustomer(token) {
   token = String(token || "").trim();
