@@ -1628,6 +1628,66 @@ function cancelCustomerPendingOrder(orderId, token, deviceId) {
   }
 }
 
+/** Customer can bulk-cancel selected pending orders. A selected cart group is cancelled as a whole. */
+function cancelCustomerPendingOrders(orderIds, token, deviceId) {
+  const customer = dgRequireCustomer_(token, deviceId);
+  if (!Array.isArray(orderIds) || !orderIds.length) throw new Error("Koi order select nahi kiya.");
+  const ids = Array.from(new Set(orderIds.map(v => String(v || "").trim()).filter(Boolean)));
+  if (!ids.length || ids.length > 100) throw new Error("Selected orders ki sankhya valid nahi hai.");
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const sheet = getSheet_("Orders");
+    ensureHeaders_(sheet, ORDER_HEADERS.concat(DG_ORDER_EXTRA_HEADERS));
+    const map = getHeaderMap_(sheet);
+    if (sheet.getLastRow() < 2) throw new Error("Order nahi mila.");
+    const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getDisplayValues();
+    const selectedGroups = {};
+    ids.forEach(function(orderId) {
+      const index = rows.findIndex(function(r) {
+        return String(r[map.OrderID - 1]).trim() === orderId &&
+          String(r[map.CustomerEmail - 1]).trim().toLowerCase() === customer.email;
+      });
+      if (index < 0) throw new Error("Aapka order nahi mila: " + orderId);
+      const r = rows[index];
+      if (String(r[map.PaymentStatus - 1] || "").toUpperCase() !== "PENDING") {
+        throw new Error("Sirf PENDING orders cancel ho sakte hain. Order: " + orderId);
+      }
+      const groupId = map.CartGroupID && r[map.CartGroupID - 1]
+        ? String(r[map.CartGroupID - 1]).trim()
+        : orderId;
+      selectedGroups[groupId] = true;
+    });
+
+    const rowsToCancel = [];
+    rows.forEach(function(r, i) {
+      const orderId = String(r[map.OrderID - 1] || "").trim();
+      const groupId = map.CartGroupID && r[map.CartGroupID - 1]
+        ? String(r[map.CartGroupID - 1]).trim()
+        : orderId;
+      if (selectedGroups[groupId] &&
+          String(r[map.CustomerEmail - 1] || "").trim().toLowerCase() === customer.email) {
+        const status = String(r[map.PaymentStatus - 1] || "").toUpperCase();
+        if (status !== "PENDING") {
+          throw new Error("Selected cart ke sabhi designs PENDING nahi hain. Kisi bhi paid/cancelled order ko change nahi kiya.");
+        }
+        rowsToCancel.push(i + 2);
+      }
+    });
+    rowsToCancel.forEach(function(rowNumber) {
+      sheet.getRange(rowNumber, map.PaymentStatus).setValue("CANCELLED");
+    });
+    return {
+      success: true,
+      cancelledCount: rowsToCancel.length,
+      message: rowsToCancel.length + " pending order/design(s) cancel ho gaye."
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 // --------------------------------------------------
 // ADMIN: LIST AND DELETE SAVED DESIGNS
 // --------------------------------------------------
@@ -1770,6 +1830,7 @@ var DG_API_ACTIONS_ = {
   createCustomerCartPendingOrders: createCustomerCartPendingOrders,
   createCustomerPendingOrder: createCustomerPendingOrder,
   cancelCustomerPendingOrder: cancelCustomerPendingOrder,
+  cancelCustomerPendingOrders: cancelCustomerPendingOrders,
   requestCustomerDownload: requestCustomerDownload,
 
   // ADMIN LOGIN
