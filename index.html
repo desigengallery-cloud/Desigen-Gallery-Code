@@ -201,6 +201,15 @@
 .dg-buyer-card button{width:100%;margin-top:16px}
 #dgBuyerDetailsStatus{color:#b42318;min-height:18px;font-size:13px}
 </style>
+<style>
+.dg-design-select{display:flex;align-items:center;gap:6px;margin:8px 0 2px;font-size:12px;color:#51465f;cursor:pointer}
+.dg-design-select input{width:17px;height:17px;accent-color:#76512f;cursor:pointer}
+.dg-bulk-toolbar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:9000;background:#292943;color:#fff;padding:10px 13px;border-radius:13px;box-shadow:0 5px 22px #0004;display:flex;align-items:center;gap:10px;max-width:calc(100% - 20px);flex-wrap:wrap;justify-content:center}
+.dg-bulk-toolbar.hidden{display:none!important}
+.dg-bulk-toolbar button{border:0;border-radius:8px;padding:10px 13px;background:#d5ad62;color:#211d30;font-weight:bold;cursor:pointer}
+.dg-bulk-toolbar .dg-bulk-clear{background:#fff;color:#39304b}
+@media(max-width:600px){.dg-bulk-toolbar{bottom:8px;gap:6px;padding:8px}.dg-bulk-toolbar button{padding:9px;font-size:12px}}
+</style>
 </head>
 <body>
 <header>
@@ -386,6 +395,11 @@
  </div>
 </div>
 
+<div id="dgBulkToolbar" class="dg-bulk-toolbar hidden">
+ <span id="dgBulkCount">0 selected</span>
+ <button type="button" id="dgBulkAction">Add selected to Cart</button>
+ <button type="button" id="dgBulkClear" class="dg-bulk-clear">Clear</button>
+</div>
 <footer>
   © Desigen Gallery - Embroidery Design Collection
   <div class="footer-links">
@@ -441,6 +455,7 @@ function readSavedList(key){
 }
 let favorites=readSavedList("dg_favorites");
 let cart=readSavedList("dg_cart");
+const selectedDesignKeys=new Set();
 
 const translations={
 en:{
@@ -910,6 +925,12 @@ function createDesignCard(item){
   name.addEventListener("click",()=>openDesign(item));
   const meta=makeElement("div","design-meta",clean(item.Category)+" • "+clean(item.Section));
   const price=makeElement("div","price",clean(item.Price)?"₹"+clean(item.Price):t("priceOnRequest"));
+  const selection=makeElement("label","dg-design-select");
+  const selectBox=makeElement("input");
+  selectBox.type="checkbox";selectBox.checked=selectedDesignKeys.has(itemKey(item));
+  selectBox.setAttribute("aria-label","Select "+(clean(item.Name)||"design"));
+  selectBox.addEventListener("change",()=>{if(selectBox.checked)selectedDesignKeys.add(itemKey(item));else selectedDesignKeys.delete(itemKey(item));updateSelectionToolbar();});
+  selection.append(selectBox,document.createTextNode(" Select"));
   const actions=makeElement("div","card-actions");
   const fav=makeElement("button","mini-icon-btn"+(containsItem(favorites,item)?" active":""));
   fav.type="button";fav.title=t("addFavorite");fav.setAttribute("aria-label",fav.title);
@@ -926,7 +947,7 @@ function createDesignCard(item){
   const buy=makeElement("button","buy-small",inCart?"In Cart":t("buyNow"));
   buy.type="button";buy.disabled=inCart;
   buy.addEventListener("click",()=>{if(!containsItem(cart,item))startPurchase(item);});
-  actions.append(fav,cartBtn,buy);info.append(name,meta,price,actions);card.append(photo,info);
+  actions.append(fav,cartBtn,buy);info.append(name,meta,price,selection,actions);card.append(photo,info);
   return card;
 }
 function renderHomeTrending(purchasedDesigns){
@@ -1004,10 +1025,34 @@ function toggleCart(item){
   }else cart.push({key});
   saveLists();if(currentItem&&itemKey(currentItem)===key)updateDetailButtons();refreshVisibleCards();
 }
+function updateSelectionToolbar(){
+ const toolbar=$("dgBulkToolbar"),count=$("dgBulkCount"),action=$("dgBulkAction");
+ const n=selectedDesignKeys.size;
+ toolbar.classList.toggle("hidden",n===0);
+ count.textContent=n+" selected";
+ const deleting=currentView==="collectionView"&&collectionType==="cart";
+ action.textContent=deleting?"Delete selected from Cart":"Add selected to Cart";
+}
+function runBulkSelectionAction(){
+ const keys=Array.from(selectedDesignKeys);
+ if(!keys.length)return;
+ const inCart=currentView==="collectionView"&&collectionType==="cart";
+ if(inCart){
+  cart=cart.filter(saved=>!selectedDesignKeys.has(saved.key));
+  alert(keys.length+" selected design(s) Cart se delete kar diye gaye.");
+ }else{
+  const existing=new Set(cart.map(saved=>saved.key));
+  let added=0;
+  keys.forEach(key=>{if(!existing.has(key)&&allDesigns.some(item=>itemKey(item)===key)){cart.push({key});existing.add(key);added++;}});
+  alert(added+" design(s) Cart mein add ho gaye.");
+ }
+ selectedDesignKeys.clear();saveLists();updateCounts();refreshVisibleCards();updateSelectionToolbar();
+}
 function refreshVisibleCards(){
   if(currentView==="homeView")renderHomeTrending();
   if(currentView==="categoryView"){renderCategoryTrending();renderDesigns();}
   if(currentView==="collectionView")renderCollection();
+  updateSelectionToolbar();
 }
 function openCollection(type){
   previousView=currentView;collectionType=type;
@@ -1037,20 +1082,18 @@ function renderCollection(){
   notice.classList.toggle("hidden",!isCart||!items.length||total>=100);
   if(isCart&&items.length&&total<100)notice.textContent="Minimum cart total ₹100 hai. Abhi aapke cart ka total ₹"+total.toFixed(2)+" hai. ₹"+(100-total).toFixed(2)+" aur designs add karein; tabhi payment/checkout ka option dikhega.";
   checkout.classList.toggle("hidden",!isCart||!items.length||total<100);
+  updateSelectionToolbar();
 }
 
-/* Buy Now adds the item to cart; Request Payment is shown only when cart total reaches ₹100. */
+/* Buy Now design ko cart mein add karta hai, lekin customer ko catalogue par hi rakhta hai. */
 function startPurchase(item){
   if(!item){alert(t("selectDesign"));return;}
   if(containsItem(cart,item)){alert("Ye design pehle se aapke Cart mein hai.");return;}
-  // Buy Now se pehle wali exact screen (category/placement/detail + page number) save karein.
-  saveCartReturnState(navigationSnapshot());
-  if(!containsItem(cart,item)){
-    cart.push({key:itemKey(item)});
-    saveLists();
-    updateCounts();
-  }
-  openCollection("cart");
+  cart.push({key:itemKey(item)});
+  saveLists();
+  if(currentItem&&itemKey(currentItem)===itemKey(item))updateDetailButtons();
+  refreshVisibleCards();
+  alert("Design Cart mein add ho gaya. Aap aur designs select kar sakte hain.");
 }
 function stopPaymentApprovalPolling(){
   if(paymentApprovalPollTimer){clearTimeout(paymentApprovalPollTimer);paymentApprovalPollTimer=null;}
@@ -1132,7 +1175,7 @@ async function startCartCheckout(skipBuyerDetails=false){
   const checkout=new Razorpay({
    key:rz.keyId,amount:rz.amount,currency:rz.currency||"INR",name:"Desigen Gallery",
    description:"Embroidery Design Purchase",order_id:rz.razorpayOrderId,
-   prefill:{name:rz.customerName||profile.fullName,email:rz.customerEmail||profile.email,contact:rz.customerMobile||profile.mobile},
+   prefill:{name:rz.customerName||profile.fullName,contact:rz.customerMobile||profile.mobile},
    notes:{customer_email:rz.customerEmail||profile.email},theme:{color:"#6b4eff"},
    handler:async function(response){
     $("paymentStatusText").textContent="VERIFYING";$("paymentGatewayMessage").textContent="Payment mil gayi hai. Server par secure verification ho rahi hai...";
@@ -1888,6 +1931,8 @@ $("detailFavorite").addEventListener("click",()=>{if(currentItem)toggleFavorite(
 $("detailCart").addEventListener("click",()=>{if(currentItem)toggleCart(currentItem);});
 $("detailBuyNow").addEventListener("click",()=>{if(currentItem)startPurchase(currentItem);});
 $("cartBuyAll").addEventListener("click",startCartCheckout);
+$("dgBulkAction").addEventListener("click",runBulkSelectionAction);
+$("dgBulkClear").addEventListener("click",()=>{selectedDesignKeys.clear();document.querySelectorAll(".dg-design-select input").forEach(input=>input.checked=false);updateSelectionToolbar();});
 $("downloadHome").addEventListener("click",showHome);
 document.querySelectorAll(".footer-links a").forEach(link=>{
   link.addEventListener("click",()=>openInfoPage(link.dataset.page));
@@ -1908,6 +1953,7 @@ $("dgBuyerMobile").addEventListener("input",function(){this.value=this.value.rep
 applyLanguage();
 updateCounts();
 updateCustomerHeader();
+updateSelectionToolbar();
 loadWebsite();
 </script>
 </body>
