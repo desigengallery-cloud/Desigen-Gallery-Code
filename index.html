@@ -162,7 +162,7 @@
     .dg-secondary{background:#eee7df;color:#493b2c}
     .dg-close{position:absolute;right:12px;top:10px;background:transparent;color:#665}
     #dgLoginStatus{font-size:13px;line-height:1.5;margin-top:10px;min-height:18px;color:#76512f}
-    .dg-purchase-row{border:1px solid #e6ddd2;border-radius:12px;padding:15px;margin:12px 0;background:#fff;display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
+    .dg-pending-bulk{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:12px;margin:10px 0;background:#f6f3f8;border:1px solid #e5dce9;border-radius:10px}.dg-pending-bulk.hidden{display:none!important}.dg-pending-bulk button{border:0;border-radius:8px;padding:10px 13px;background:#76512f;color:#fff;font-weight:700;cursor:pointer}.dg-pending-bulk .dg-secondary{background:#eee7df;color:#493b2c}.dg-order-select{display:flex;align-items:center;gap:6px;margin:0 0 8px;font-size:13px;color:#51465f}.dg-order-select input{width:18px;height:18px;accent-color:#76512f}\n.dg-purchase-row{border:1px solid #e6ddd2;border-radius:12px;padding:15px;margin:12px 0;background:#fff;display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
     .dg-purchase-row strong{display:block;margin-bottom:5px;color:#3d3024}
     .dg-purchase-row small{color:#766b60;display:block;line-height:1.6}
     .dg-download-btn{background:#76512f;color:white;border:0;border-radius:8px;padding:10px 14px;cursor:pointer}
@@ -348,6 +348,7 @@
       <button type="button" class="dg-secondary" id="dgLogoutButton">Logout</button>
     </div>
     <h3 class="section-title">My Purchases</h3>
+    <div id="dgPendingBulkToolbar" class="dg-pending-bulk hidden"><span id="dgPendingBulkCount">0 selected</span><button type="button" id="dgPendingBulkCancel">Cancel Selected Orders</button><button type="button" id="dgPendingBulkClear" class="dg-secondary">Clear</button></div>
     <div id="dgPurchasesList"></div>
     <div id="dgPurchasesStatus" class="empty">Your orders will appear here.</div>
   </section>
@@ -456,6 +457,7 @@ function readSavedList(key){
 let favorites=readSavedList("dg_favorites");
 let cart=readSavedList("dg_cart");
 const selectedDesignKeys=new Set();
+const selectedPendingOrderIds=new Set();
 
 const translations={
 en:{
@@ -1268,6 +1270,7 @@ async function showCustomerAccount(){
 async function loadCustomerPurchases(){
   const list=$("dgPurchasesList"),status=$("dgPurchasesStatus");
   list.innerHTML="";status.textContent="Orders loading...";status.classList.remove("hidden");
+  selectedPendingOrderIds.clear();updatePendingOrderToolbar();
   try{
     const orders=await runServer("getCustomerPurchases",customerSession.token,dgDeviceId);
     if(!orders.length){status.textContent="Abhi aapke account mein koi order nahi hai.";return;}
@@ -1286,6 +1289,16 @@ async function loadCustomerPurchases(){
         button.addEventListener("click",()=>downloadCustomerOrder(order.orderId,button));
         action.appendChild(button);
       }else if(order.paymentStatus==="PENDING"){
+        const selectLabel=makeElement("label","dg-order-select");
+        const selectBox=makeElement("input");
+        selectBox.type="checkbox";selectBox.value=order.orderId;
+        selectBox.addEventListener("change",()=>{
+          if(selectBox.checked)selectedPendingOrderIds.add(order.orderId);
+          else selectedPendingOrderIds.delete(order.orderId);
+          updatePendingOrderToolbar();
+        });
+        selectLabel.append(selectBox,document.createTextNode(" Select order"));
+        action.appendChild(selectLabel);
         action.appendChild(makeElement("small","","Payment confirmation pending"));
         const cancelButton=makeElement("button","dg-secondary","Cancel Order");
         cancelButton.type="button";
@@ -1297,6 +1310,26 @@ async function loadCustomerPurchases(){
       row.append(info,action);list.appendChild(row);
     });
   }catch(error){status.textContent=error.message;}
+}
+function updatePendingOrderToolbar(){
+  const toolbar=$("dgPendingBulkToolbar");
+  if(!toolbar)return;
+  const count=selectedPendingOrderIds.size;
+  toolbar.classList.toggle("hidden",count===0);
+  $("dgPendingBulkCount").textContent=count+" order(s) selected";
+}
+async function cancelSelectedCustomerOrders(){
+  const ids=Array.from(selectedPendingOrderIds);
+  if(!ids.length)return;
+  if(!confirm("Kya aap "+ids.length+" selected order(s) cancel karna chahte hain? Agar ek cart ke kai designs select hain, to us cart ke sabhi pending designs cancel ho jayenge. Cancel hone ke baad order wapas active nahi hoga."))return;
+  const button=$("dgPendingBulkCancel");button.disabled=true;button.textContent="Cancelling...";
+  try{
+    const result=await runServer("cancelCustomerPendingOrders",ids,customerSession.token,dgDeviceId);
+    selectedPendingOrderIds.clear();
+    await loadCustomerPurchases();
+    alert(result&&result.message?result.message:"Selected pending orders cancel ho gaye.");
+  }catch(error){alert(error.message||"Orders cancel nahi ho sake.");}
+  finally{button.disabled=false;button.textContent="Cancel Selected Orders";}
 }
 async function cancelCustomerOrder(orderId,button){
   if(!confirm("Kya aap is Pending Order ko cancel karna chahte hain? Cancel hone ke baad yeh order wapas active nahi hoga."))return;
@@ -1939,6 +1972,8 @@ document.querySelectorAll(".footer-links a").forEach(link=>{
 });
 
 $("dgAccountButton").addEventListener("click",()=>customerSession?showCustomerAccount():openCustomerLogin(()=>showCustomerAccount()));
+$("dgPendingBulkCancel").addEventListener("click",cancelSelectedCustomerOrders);
+$("dgPendingBulkClear").addEventListener("click",()=>{selectedPendingOrderIds.clear();document.querySelectorAll(".dg-order-select input").forEach(input=>input.checked=false);updatePendingOrderToolbar();});
 $("dgLoginClose").addEventListener("click",closeCustomerLogin);
 $("dgLoginModal").addEventListener("click",event=>{if(event.target.id==="dgLoginModal")closeCustomerLogin();});
 $("dgSendOtpButton").addEventListener("click",sendCustomerOtpFromPage);
