@@ -1103,11 +1103,11 @@ function closeBuyerDetailsModal(){$("dgBuyerDetailsModal").classList.add("hidden
 async function saveBuyerDetailsAndContinue(){
  const name=$("dgBuyerName").value.trim(),mobile=$("dgBuyerMobile").value.replace(/\D/g,"");
  $("dgBuyerSaveButton").disabled=true;$("dgBuyerDetailsStatus").textContent="Details save ho rahi hain...";
- try{await runServer("saveCustomerDetails",name,mobile,customerSession.token,dgDeviceId);closeBuyerDetailsModal();await startCartCheckout();}
+ try{await runServer("saveCustomerDetails",name,mobile,customerSession.token,dgDeviceId);closeBuyerDetailsModal();await startCartCheckout(true);}
  catch(error){$("dgBuyerDetailsStatus").textContent=error.message||"Details save nahi hui.";}
  finally{$("dgBuyerSaveButton").disabled=false;}
 }
-async function startCartCheckout(){
+async function startCartCheckout(skipBuyerDetails=false){
  const items=cart.map(saved=>allDesigns.find(item=>itemKey(item)===saved.key)).filter(Boolean);
  if(!items.length){alert(t("cartEmpty"));return;}
  const total=items.reduce((sum,item)=>sum+getDesignPrice(item),0);
@@ -1115,7 +1115,7 @@ async function startCartCheckout(){
  if(!customerSession){openCustomerLogin(()=>startCartCheckout());return;}
  try{
   const profile=await runServer("getCustomerProfile",customerSession.token,dgDeviceId);
-  if(!profile.fullName||!profile.mobile){openBuyerDetailsModal(profile);return;}
+  if(!skipBuyerDetails){openBuyerDetailsModal(profile);return;}
   $("paymentDesignName").textContent="Cart Purchase ("+items.length+" designs)";
   $("paymentDesignId").textContent=items.map(item=>clean(item.ID)).join(", ");
   $("paymentAmount").textContent=total.toFixed(2);$("paymentOrderId").textContent="Creating...";
