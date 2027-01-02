@@ -167,6 +167,41 @@
     .dg-purchase-row small{color:#766b60;display:block;line-height:1.6}
     .dg-download-btn{background:#76512f;color:white;border:0;border-radius:8px;padding:10px 14px;cursor:pointer}
     .dg-download-btn:disabled{background:#aaa;cursor:not-allowed}
+
+    /* Modern customer account and purchase cards */
+    #accountView{max-width:980px;margin:0 auto;padding:4px 0 28px}
+    #accountView>.section-title{font-size:25px;margin:0 0 18px;color:#292943}
+    #accountView>.content-panel{background:rgba(255,255,255,.97);border:1px solid #eee6dc;border-radius:18px;padding:22px 24px;box-shadow:0 8px 26px rgba(39,29,48,.08);margin-bottom:28px}
+    #dgAccountEmail{margin:0 0 14px;color:#51465f;font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+    #dgLogoutButton{border:0!important;background:#292943!important;color:#fff!important;border-radius:9px!important;padding:10px 18px!important;font-weight:700;cursor:pointer}
+    #accountView>h3.section-title{font-size:21px;margin:0 0 14px;padding-bottom:11px;border-bottom:1px solid #e9e1d8}
+    #dgPurchasesList{display:grid;grid-template-columns:1fr;gap:12px}
+    #dgPurchasesList .dg-purchase-row{width:100%;min-width:0;border:1px solid #e7dfd5!important;border-radius:15px!important;padding:17px 18px!important;margin:0!important;background:rgba(255,255,255,.97)!important;box-shadow:0 4px 15px rgba(41,35,52,.06);display:flex;justify-content:space-between;align-items:center;gap:16px}
+    #dgPurchasesList .dg-purchase-row>div:first-child{flex:1 1 300px;min-width:0}
+    #dgPurchasesList .dg-purchase-row strong{font-size:16px;color:#302943;margin-bottom:7px;overflow-wrap:anywhere}
+    #dgPurchasesList .dg-purchase-row small{font-size:12px;line-height:1.7;color:#746b75;overflow-wrap:anywhere}
+    #dgPurchasesList .dg-purchase-row>div:last-child{display:flex;align-items:flex-end;gap:9px;flex-direction:column;min-width:170px}
+    #dgPurchasesList .dg-order-select{display:flex;align-items:center;gap:7px;margin:0;color:#51465f;font-size:13px;cursor:pointer}
+    #dgPurchasesList .dg-order-select input{width:18px;height:18px;margin:0;accent-color:#76512f}
+    #dgPurchasesList .dg-purchase-row .dg-secondary{border:1px solid #ead3d3!important;background:#fff3f2!important;color:#a33b36!important;border-radius:9px!important;padding:10px 15px!important;font-weight:700;cursor:pointer}
+    #dgPurchasesList .dg-download-btn{border:0;border-radius:9px;padding:11px 16px;background:#76512f;color:#fff;font-weight:700;box-shadow:0 3px 9px rgba(118,81,47,.18)}
+    #dgPendingBulkToolbar{position:sticky;top:140px;z-index:5;background:#f7f3fa;border:1px solid #e4d9ec;border-radius:13px;padding:13px 15px;box-shadow:0 4px 14px rgba(41,35,52,.06)}
+    #dgPendingBulkCount{font-weight:700;color:#493b52;margin-right:auto}
+    #dgPendingBulkCancel{background:#76512f;color:#fff}
+    #dgPendingBulkClear{background:#fff!important;color:#493b52!important;border:1px solid #ddd2e4!important}
+    #dgPurchasesStatus{border:1px dashed #d9cfc2;background:rgba(255,255,255,.8);border-radius:13px;padding:22px;color:#756b62}
+    @media(max-width:640px){
+      #accountView{padding:0}
+      #accountView>.content-panel{padding:17px;margin-bottom:22px}
+      #accountView>.section-title{font-size:22px}
+      #accountView>h3.section-title{font-size:19px}
+      #dgPurchasesList .dg-purchase-row{padding:14px!important;align-items:stretch;gap:12px}
+      #dgPurchasesList .dg-purchase-row>div:last-child{align-items:stretch;min-width:0;width:100%}
+      #dgPurchasesList .dg-purchase-row .dg-secondary,#dgPurchasesList .dg-download-btn{width:100%}
+      #dgPendingBulkToolbar{top:125px}
+      #dgPendingBulkCount{width:100%}
+    }
+
     @media(max-width:640px){.dg-account-btn{padding:8px 10px;font-size:12px}.dg-modal-card{padding:20px}}
   </style>
   <style>
